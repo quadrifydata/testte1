@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <title>Mapa Interativo - Trello Territorial (Setor Censitário)</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; }
+    #map { height: 100%; width: 100%; }
+  </style>
+</head>
+
+<body>
+<div id="map"></div>
+
+<script>
+// =========================================
+//  CONFIGURAÇÃO DO MAPA
+// =========================================
+var map = L.map('map').setView([-23.31, -51.16], 11); // Londrina aprox
+
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19
+}).addTo(map);
+
+// =========================================
+//  CORES POR CATEGORIA
+// =========================================
+const CORES = {
+  BASE:     "#3399ff",
+  POTENCIA: "#00cc66",
+  DISPUTA:  "#ffcc00",
+  NEUTRO:   "#cccccc",
+  DIFICIL:  "#ff4444"
+};
+
+// =========================================
+//  LOCALSTORAGE
+//  Estrutura: { ID_SETOR: {categoria, data, votos}, ... }
+// =========================================
+const STORAGE_KEY = "dados_setores_parana";
+let dadosSetores = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+
+function corPorCategoria(categoria) {
+  if (!categoria) return "#ffffff";
+  return CORES[categoria] || "#ffffff";
+}
+
+// estilo inicial de cada setor
+function estilo(feature) {
+  const id = String(feature.properties.ID_SETOR || "");
+  const dados = dadosSetores[id];
+  const categoria = dados ? dados.categoria : null;
+
+  return {
+    color: "#000",
+    weight: 1,
+    fillColor: corPorCategoria(categoria),
+    fillOpacity: 0.7
+  };
+}
+
+// =========================================
+//  POPUP COM FORMULÁRIO
+// =========================================
+function onEachFeature(feature, layer) {
+  const id = String(feature.properties.ID_SETOR || "");
+  const mun = feature.properties.NM_MUN || "";
+
+  // tooltip simples: município + id do setor
+  layer.bindTooltip(`${mun}<br><small>Setor: ${id}</small>`, { sticky: true });
+
+  layer.on("click", function () {
+    const dados = dadosSetores[id] || { categoria: "", data: "", votos: "" };
+
+    const popupHtml = `
+      <div style="font-size:13px; min-width:220px;">
+        <strong>${mun}</strong><br>
+        <small>Setor: ${id}</small><br><br>
+
+        <label>Categoria:</label><br>
+        <select id="cat-${id}" style="width:100%">
+          <option value="">Selecione...</option>
+          <option value="BASE">Base</option>
+          <option value="POTENCIA">Potência</option>
+          <option value="DISPUTA">Em disputa</option>
+          <option value="NEUTRO">Neutro</option>
+          <option value="DIFICIL">Alvo difícil</option>
+        </select><br><br>
+
+        <label>Data de atuação:</label><br>
+        <input type="date" id="data-${id}" style="width:100%" /><br><br>
+
+        <label>Esperado de votos:</label><br>
+        <input type="number" id="votos-${id}" style="width:100%" /><br><br>
+
+        <button id="salvar-${id}">Salvar</button>
+        <button id="limpar-${id}" style="margin-left:8px;">Limpar</button>
+      </div>
+    `;
+
+    layer.bindPopup(popupHtml).openPopup();
+
+    setTimeout(function () {
+      const catSel     = document.getElementById(`cat-${id}`);
+      const dataInput  = document.getElementById(`data-${id}`);
+      const votosInput = document.getElementById(`votos-${id}`);
+      const btnSalvar  = document.getElementById(`salvar-${id}`);
+      const btnLimpar  = document.getElementById(`limpar-${id}`);
+
+      if (!catSel || !btnSalvar) return;
+
+      // preencher com valores já salvos
+      if (dados.categoria) catSel.value = dados.categoria;
+      if (dados.data)      dataInput.value = dados.data;
+      if (dados.votos)     votosInput.value = dados.votos;
+
+      btnSalvar.onclick = function () {
+        const categoria = catSel.value || "NEUTRO";
+        const dataVal   = dataInput.value || "";
+        const votosVal  = votosInput.value || "";
+
+        dadosSetores[id] = { categoria, data: dataVal, votos: votosVal };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(dadosSetores));
+
+        layer.setStyle({ fillColor: corPorCategoria(categoria) });
+        layer.closePopup();
+      };
+
+      btnLimpar.onclick = function () {
+        delete dadosSetores[id];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(dadosSetores));
+
+        layer.setStyle({ fillColor: "#ffffff" });
+        layer.closePopup();
+      };
+    }, 50);
+  });
+}
+
+// =========================================
+//  CARREGAR GEOJSON DOS SETORES
+// =========================================
+fetch("setores_parana_londrina_cornelio_apucarana_jacarezinho.geojson")
+  .then(resp => resp.json())
+  .then(data => {
+    L.geoJSON(data, {
+      style: estilo,
+      onEachFeature: onEachFeature
+    }).addTo(map);
+  })
+  .catch(err => console.error("Erro ao carregar GeoJSON:", err));
+</script>
+
+</body>
+</html>
